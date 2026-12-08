@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "echo 'Skipping npm install for static site'",
-  "buildCommand": "echo 'No build step needed'",
+  "buildCommand": "node -e \"const fs=require('fs');if(process.env.FIREBASE_API_KEY){fs.writeFileSync('firebase-applet-config.json',JSON.stringify({apiKey:process.env.FIREBASE_API_KEY,authDomain:'gen-lang-client-0122658901.firebaseapp.com',projectId:'gen-lang-client-0122658901',firestoreDatabaseId:'ai-studio-dailyreports-2b7da680-0597-4069-b73f-8a83133e0cd7',storageBucket:'gen-lang-client-0122658901.firebasestorage.app',messagingSenderId:'737535589036',appId:'1:737535589036:web:07d606810b1217ed3cfd09'},null,2));}\"",
   "outputDirectory": ".",
   "headers": [
     {

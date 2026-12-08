@@ -2,7 +2,7 @@
 // Daily Reports — Main Application Module (Vanilla ES Modules + Firebase v10)
 // ============================================================================
 
-import { firebaseConfig, isFirebaseConfigured } from "./firebase-config.js";
+import { isFirebaseConfigured, loadFirebaseConfig } from "./firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
   getAuth,
@@ -69,20 +69,10 @@ const DRAFT_PREFIX = "daily_reports_draft_";
 // 2. FIREBASE INITIALIZATION
 // ============================================================================
 
-const firebaseReady = isFirebaseConfigured();
+let firebaseReady = false;
 let auth = null;
 let db = null;
 let googleProvider = null;
-
-if (firebaseReady) {
-  const app = initializeApp(firebaseConfig);
-  auth = getAuth(app);
-  db = firebaseConfig.firestoreDatabaseId
-    ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
-    : getFirestore(app);
-  googleProvider = new GoogleAuthProvider();
-  googleProvider.setCustomParameters({ prompt: "select_account" });
-}
 
 const OperationType = Object.freeze({
   CREATE: "create",
@@ -2589,15 +2579,26 @@ function bindEventListeners() {
 // 18. INITIALIZE APPLICATION
 // ============================================================================
 
-function init() {
+async function init() {
   initThemeToggles();
   bindEventListeners();
 
-  if (!firebaseReady || !auth) {
+  const resolvedConfig = await loadFirebaseConfig();
+  firebaseReady = isFirebaseConfigured(resolvedConfig);
+
+  if (!firebaseReady) {
     els.firebaseSetupWarning.hidden = false;
     showScreen("login");
     return;
   }
+
+  const app = initializeApp(resolvedConfig);
+  auth = getAuth(app);
+  db = resolvedConfig.firestoreDatabaseId
+    ? getFirestore(app, resolvedConfig.firestoreDatabaseId)
+    : getFirestore(app);
+  googleProvider = new GoogleAuthProvider();
+  googleProvider.setCustomParameters({ prompt: "select_account" });
 
   testConnection();
 
