@@ -1,4 +1,9 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "echo 'Skipping npm install for static site'",
+  "buildCommand": "echo 'No build step needed'",
+  "outputDirectory": ".",
   "headers": [
     {
       "source": "/(.*)",
