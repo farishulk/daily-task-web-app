@@ -1,0 +1,6 @@
+{
+  "name": "Daily Reports",
+  "description": "A warm, friendly daily standup and task reporting web app for development teams using Firebase Auth and Firestore.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

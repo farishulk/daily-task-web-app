@@ -1,0 +1,234 @@
+rules_version = '2';
+
+// =============================================================================
+// Daily Reports — Cloud Firestore Security Rules
+// =============================================================================
+// Copy and paste this entire file into:
+//   Firebase Console -> Firestore Database -> Rules -> Publish
+//
+// IMPORTANT: Replace YOUR_EMAIL@gmail.com below with your actual Google email
+// address (the same one you set as OWNER_EMAIL in app.js).
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------------------
+    // 1. OWNER BOOTSTRAP EMAIL (REPLACE THIS!)
+    // -------------------------------------------------------------------------
+    function ownerEmail() {
+      return "faris.s@powercommerce.com".lower();
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. AUTHENTICATION & ALLOWLIST HELPERS
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function callerEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isOwner() {
+      return isSignedIn() && callerEmail() == ownerEmail();
+    }
+
+    function userPath(email) {
+      return /databases/$(database)/documents/users/$(email);
+    }
+
+    function userDocExists(email) {
+      return exists(userPath(email));
+    }
+
+    function callerUser() {
+      return get(userPath(callerEmail())).data;
+    }
+
+    function isActiveAllowlisted() {
+      return isSignedIn()
+        && userDocExists(callerEmail())
+        && callerUser().active == true;
+    }
+
+    function isSuperAdmin() {
+      return isActiveAllowlisted() && callerUser().role == "super_admin";
+    }
+
+    function isAdmin() {
+      return isActiveAllowlisted() && callerUser().role == "admin";
+    }
+
+    function isStaffAdmin() {
+      return isActiveAllowlisted()
+        && (callerUser().role == "admin" || callerUser().role == "super_admin");
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. DATA VALIDATION HELPERS
+    // -------------------------------------------------------------------------
+    function isValidRole(role) {
+      return role in ["super_admin", "admin", "user"];
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string && dateStr.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function hasValidUserShape(data, docEmail) {
+      return data.keys().hasAll(["email", "displayName", "role", "active", "createdAt"])
+        && data.keys().hasOnly(["email", "displayName", "role", "active", "createdAt"])
+        && data.email is string
+        && data.email == docEmail
+        && data.email == data.email.lower()
+        && data.displayName is string
+        && isValidRole(data.role)
+        && data.active is bool;
+    }
+
+    function hasValidReportShape(data, reportId) {
+      return data.keys().hasAll([
+          "userId", "userEmail", "userName", "date",
+          "doneItems", "plannedItems", "createdAt", "updatedAt"
+        ])
+        && data.keys().hasOnly([
+          "userId", "userEmail", "userName", "date",
+          "doneItems", "plannedItems", "createdAt", "updatedAt"
+        ])
+        && data.userId is string
+        && data.userEmail is string
+        && data.userName is string
+        && isValidDateString(data.date)
+        && reportId == data.userId + "_" + data.date
+        && data.doneItems is list
+        && data.plannedItems is list
+        && data.doneItems.size() <= 100
+        && data.plannedItems.size() <= 100;
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. ALLOWLIST COLLECTION: /users/{userEmail}
+    //    Document ID MUST be the lowercase email address.
+    // -------------------------------------------------------------------------
+    match /users/{userEmail} {
+      // A signed-in user can read their own document to check allowlist access.
+      // Admins and super admins can read any user document.
+      allow get: if (isSignedIn() && callerEmail() == userEmail) || isStaffAdmin();
+      allow list: if isStaffAdmin();
+
+      // Create:
+      // - Bootstrap: the hardcoded ownerEmail() can create their own super_admin
+      //   document exactly once if it does not exist yet.
+      // - Super Admin: can add any user with any valid role.
+      // - Admin: can add ONLY standard "user" accounts (never admin/super_admin).
+      allow create: if hasValidUserShape(request.resource.data, userEmail) && (
+        (
+          isOwner()
+          && userEmail == ownerEmail()
+          && !userDocExists(ownerEmail())
+          && request.resource.data.role == "super_admin"
+          && request.resource.data.active == true
+        )
+        || isSuperAdmin()
+        || (isAdmin() && request.resource.data.role == "user")
+      );
+
+      // Update:
+      // - Any active allowlisted user may sync only their own displayName on login,
+      //   without altering email, role, active, or createdAt.
+      // - Super Admin: can update any user's role/active/displayName, EXCEPT
+      //   they cannot demote or deactivate themselves.
+      // - Admin: can update ONLY standard "user" accounts, and cannot promote
+      //   them to admin or super_admin.
+      allow update: if hasValidUserShape(request.resource.data, userEmail)
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          (
+            isActiveAllowlisted()
+            && callerEmail() == userEmail
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["displayName"])
+          )
+          || (
+            isSuperAdmin()
+            && (
+              userEmail != callerEmail()
+              || (request.resource.data.role == "super_admin" && request.resource.data.active == true)
+            )
+          )
+          || (
+            isAdmin()
+            && resource.data.role == "user"
+            && request.resource.data.role == "user"
+          )
+        );
+
+      // Delete:
+      // - Super Admin: can remove any user EXCEPT themselves.
+      // - Admin: can remove ONLY standard "user" accounts.
+      allow delete: if (isSuperAdmin() && userEmail != callerEmail())
+        || (isAdmin() && resource.data.role == "user");
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. REPORTS COLLECTION: /reports/{uid}_{YYYY-MM-DD}
+    // -------------------------------------------------------------------------
+    match /reports/{reportId} {
+      // Read:
+      // - Admins and super admins can read all reports.
+      // - Standard users can read only their own reports.
+      //   Note: the reportId regex check on `get` allows checking whether a
+      //   report for a given date exists yet (when resource == null).
+      allow get: if isStaffAdmin() || (
+        isActiveAllowlisted() && (
+          reportId.matches('^' + request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          || (resource != null && resource.data.userId == request.auth.uid)
+        )
+      );
+
+      allow list: if isStaffAdmin()
+        || (isActiveAllowlisted() && resource.data.userId == request.auth.uid);
+
+      // Create:
+      // - Active users can create their own report (userId == auth.uid).
+      // - Super admins can create reports for any user if needed.
+      allow create: if hasValidReportShape(request.resource.data, reportId) && (
+        (
+          isActiveAllowlisted()
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.userEmail == callerEmail()
+        )
+        || isSuperAdmin()
+      );
+
+      // Update:
+      // - Users can update their own reports (cannot change ownership).
+      // - Super admins can edit any report (cannot reassign userId).
+      // - Standard admins CANNOT edit other users' reports.
+      allow update: if hasValidReportShape(request.resource.data, reportId)
+        && request.resource.data.userId == resource.data.userId
+        && (
+          (isActiveAllowlisted() && resource.data.userId == request.auth.uid)
+          || isSuperAdmin()
+        );
+
+      // Delete:
+      // - Users can delete their own reports.
+      // - Super admins can delete any report.
+      // - Standard admins CANNOT delete other users' reports.
+      allow delete: if (isActiveAllowlisted() && resource.data.userId == request.auth.uid)
+        || isSuperAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. DENY ALL OTHER PATHS
+    // -------------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

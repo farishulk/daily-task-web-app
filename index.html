@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <meta name="googlebot" content="noindex, nofollow" />
+    <title>Daily Reports</title>
+    <meta
+      name="description"
+      content="A warm, friendly daily standup and task reporting app for development teams."
+    />
+    <meta property="og:title" content="Daily Reports" />
+    <meta
+      property="og:description"
+      content="A warm, friendly daily standup and task reporting app for development teams."
+    />
+    <meta property="og:type" content="website" />
+
+    <!-- Inline SVG Favicon -->
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23E4634B'/%3E%3Cpath d='M20 33l8 8 16-18' fill='none' stroke='%23FFFFFF' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
+
+    <!-- Google Fonts (Free): Nunito + DM Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Nunito:wght@700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Apply saved theme before paint to avoid flash -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("daily_reports_theme");
+          if (saved === "dark" || (!saved && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+            document.documentElement.setAttribute("data-theme", "dark");
+          }
+        } catch (e) {}
+      })();
+    </script>
+
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <!-- =======================================================================
+         1. AUTH LOADING SCREEN
+         ======================================================================= -->
+    <main id="screen-loading" class="center-screen">
+      <div class="auth-card" style="text-align: center;">
+        <div class="spinner" aria-hidden="true"></div>
+        <p class="auth-subtitle">Checking your session...</p>
+      </div>
+    </main>
+
+    <!-- =======================================================================
+         2. LOGIN SCREEN
+         ======================================================================= -->
+    <main id="screen-login" class="center-screen" hidden>
+      <section class="auth-card" aria-labelledby="login-heading">
+        <div class="auth-logo-row">
+          <div class="brand-mark">
+            <span class="brand-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 11l3 3L22 4" />
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+              </svg>
+            </span>
+            <span>Daily Reports</span>
+          </div>
+          <button
+            type="button"
+            class="btn btn-soft btn-icon theme-toggle-btn"
+            aria-label="Toggle dark mode"
+            title="Toggle dark mode"
+          ></button>
+        </div>
+
+        <div>
+          <h1 id="login-heading" class="auth-title">Welcome back, team!</h1>
+          <p class="auth-subtitle" style="margin-top: 8px;">
+            Share what you wrapped up yesterday and what is on your plate today—in under two minutes.
+          </p>
+        </div>
+
+        <div id="firebase-setup-warning" class="setup-callout" hidden>
+          <strong>Firebase setup needed:</strong> Paste your Firebase Web App credentials into
+          <code>firebase-config.js</code> and set <code>OWNER_EMAIL</code> in both
+          <code>app.js</code> and <code>firestore.rules</code>. See <code>README.md</code> for step-by-step instructions.
+        </div>
+
+        <button type="button" id="btn-google-signin" class="btn btn-google">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
+            <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
+            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
+          </svg>
+          <span>Continue with Google</span>
+        </button>
+
+        <p id="login-error" class="field-hint" style="color: var(--accent-danger-text);" role="alert" hidden></p>
+      </section>
+    </main>
+
+    <!-- =======================================================================
+         3. NO ACCESS SCREEN (NOT ALLOWLISTED / DEACTIVATED)
+         ======================================================================= -->
+    <main id="screen-no-access" class="center-screen" hidden>
+      <section class="auth-card" aria-labelledby="no-access-heading">
+        <div class="auth-logo-row">
+          <div class="brand-mark">
+            <span class="brand-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 11l3 3L22 4" />
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+              </svg>
+            </span>
+            <span>Daily Reports</span>
+          </div>
+          <button
+            type="button"
+            class="btn btn-soft btn-icon theme-toggle-btn"
+            aria-label="Toggle dark mode"
+            title="Toggle dark mode"
+          ></button>
+        </div>
+
+        <div>
+          <h1 id="no-access-heading" class="auth-title">You don't have access yet</h1>
+          <p class="auth-subtitle" style="margin-top: 8px;" id="no-access-reason">
+            Ask your admin to add your email to the team allowlist, then refresh this page.
+          </p>
+        </div>
+
+        <div>
+          <div class="field-label" style="margin-bottom: 6px;">Signed in as</div>
+          <span id="no-access-email" class="no-access-email"></span>
+        </div>
+
+        <button type="button" id="btn-no-access-signout" class="btn btn-secondary">
+          Sign out
+        </button>
+      </section>
+    </main>
+
+    <!-- =======================================================================
+         4. AUTHENTICATED APP SHELL
+         ======================================================================= -->
+    <div id="app-shell" hidden>
+      <header class="topbar">
+        <div class="topbar-inner">
+          <a href="#today" class="brand-mark" id="brand-home-link">
+            <span class="brand-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 11l3 3L22 4" />
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+              </svg>
+            </span>
+            <span>Daily Reports</span>
+          </a>
+
+          <nav class="nav-links" aria-label="Main navigation" id="desktop-nav">
+            <button type="button" class="nav-link" data-nav="today">Today</button>
+            <button type="button" class="nav-link" data-nav="history">My Reports</button>
+            <button type="button" class="nav-link admin-only" data-nav="team" hidden>Team</button>
+            <button type="button" class="nav-link admin-only" data-nav="people" hidden>People</button>
+            <button type="button" class="nav-link" data-nav="export">Export</button>
+          </nav>
+
+          <div class="topbar-actions">
+            <span id="header-user-name" class="user-summary"></span>
+            <button
+              type="button"
+              class="btn btn-soft btn-icon theme-toggle-btn"
+              aria-label="Toggle dark mode"
+              title="Toggle dark mode"
+            ></button>
+            <button type="button" id="btn-signout" class="btn btn-secondary btn-sm">
+              Sign out
+            </button>
+            <button
+              type="button"
+              id="btn-mobile-menu"
+              class="btn btn-soft btn-icon mobile-menu-btn"
+              aria-label="Toggle navigation menu"
+              aria-expanded="false"
+              aria-controls="mobile-nav"
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <line x1="4" y1="7" x2="20" y2="7" />
+                <line x1="4" y1="12" x2="20" y2="12" />
+                <line x1="4" y1="17" x2="20" y2="17" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <nav class="mobile-nav-drawer" id="mobile-nav" aria-label="Mobile navigation">
+          <button type="button" class="nav-link" data-nav="today">Today</button>
+          <button type="button" class="nav-link" data-nav="history">My Reports</button>
+          <button type="button" class="nav-link admin-only" data-nav="team" hidden>Team</button>
+          <button type="button" class="nav-link admin-only" data-nav="people" hidden>People</button>
+          <button type="button" class="nav-link" data-nav="export">Export</button>
+        </nav>
+      </header>
+
+      <main class="main-container">
+        <!-- -----------------------------------------------------------------
+             VIEW 1: TODAY / REPORT EDITOR
+             ----------------------------------------------------------------- -->
+        <section id="view-today" aria-labelledby="today-heading">
+          <div class="page-header">
+            <div>
+              <h1 id="today-heading" class="page-title">Daily Report</h1>
+              <p class="page-subtitle">Log what you finished yesterday and what you're tackling today.</p>
+            </div>
+          </div>
+
+          <div id="editing-teammate-banner" class="editing-banner" hidden>
+            <span id="editing-teammate-text"></span>
+            <button type="button" id="btn-cancel-teammate-edit" class="btn btn-secondary btn-sm">
+              Back to my report
+            </button>
+          </div>
+
+          <div id="draft-restored-banner" class="draft-banner" hidden>
+            <span>Unsaved draft restored from this browser.</span>
+            <button type="button" id="btn-discard-draft" class="btn btn-secondary btn-sm">
+              Discard draft
+            </button>
+          </div>
+
+          <div class="editor-controls">
+            <div class="date-picker-group">
+              <div class="field" style="gap: 4px;">
+                <label for="editor-date-input" class="field-label">Report date</label>
+                <input type="date" id="editor-date-input" class="input tabular-nums" />
+              </div>
+              <div>
+                <div class="field-label">Display format (DD-MM-YYYY)</div>
+                <div id="editor-date-display" class="date-display-text tabular-nums"></div>
+              </div>
+            </div>
+
+            <button type="button" id="btn-fill-yesterday" class="btn btn-secondary">
+              Fill Work Done from yesterday's plan
+            </button>
+          </div>
+
+          <form id="report-form" novalidate>
+            <div class="editor-sections">
+              <!-- List A: Work done on previous day -->
+              <section class="editor-section editor-section--done" aria-labelledby="done-heading">
+                <div class="section-head">
+                  <div>
+                    <h2 id="done-heading" class="section-title">Work done on previous day</h2>
+                    <p class="section-subtitle">Tasks completed, reviewed, or discussed in your last work session.</p>
+                  </div>
+                </div>
+                <div id="done-list" class="task-editor-list"></div>
+                <div class="section-footer-actions">
+                  <button type="button" id="btn-add-done" class="btn btn-secondary btn-sm">
+                    + Add task
+                  </button>
+                </div>
+              </section>
+
+              <!-- List B: Work planned for today -->
+              <section class="editor-section editor-section--planned" aria-labelledby="planned-heading">
+                <div class="section-head">
+                  <div>
+                    <h2 id="planned-heading" class="section-title">Work planned for today</h2>
+                    <p class="section-subtitle">Tasks you're working on today, with current status, blockers, and notes.</p>
+                  </div>
+                </div>
+                <div id="planned-list" class="task-editor-list"></div>
+                <div class="section-footer-actions">
+                  <button type="button" id="btn-add-planned" class="btn btn-secondary btn-sm">
+                    + Add task
+                  </button>
+                </div>
+              </section>
+            </div>
+
+            <div class="editor-save-bar">
+              <span id="editor-save-hint" class="save-bar-status">Changes autosave locally while you type.</span>
+              <div class="save-bar-buttons">
+                <button type="button" id="btn-delete-current-report" class="btn btn-danger-soft" hidden>
+                  Delete report
+                </button>
+                <button type="submit" id="btn-save-report" class="btn btn-primary">
+                  Save report
+                </button>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <!-- -----------------------------------------------------------------
+             VIEW 2: MY REPORTS
+             ----------------------------------------------------------------- -->
+        <section id="view-history" aria-labelledby="history-heading" hidden>
+          <div class="page-header">
+            <div>
+              <h1 id="history-heading" class="page-title">My Reports</h1>
+              <p class="page-subtitle">Browse, edit, or clean up your past daily reports.</p>
+            </div>
+          </div>
+
+          <div class="filter-bar">
+            <div class="field">
+              <label for="history-from" class="field-label">From date</label>
+              <input type="date" id="history-from" class="input tabular-nums" />
+            </div>
+            <div class="field">
+              <label for="history-to" class="field-label">To date</label>
+              <input type="date" id="history-to" class="input tabular-nums" />
+            </div>
+            <div class="filter-actions">
+              <button type="button" id="btn-history-clear" class="btn btn-soft">Clear dates</button>
+              <button type="button" id="btn-history-refresh" class="btn btn-secondary">Refresh</button>
+            </div>
+          </div>
+
+          <div id="history-list" class="reports-stack"></div>
+        </section>
+
+        <!-- -----------------------------------------------------------------
+             VIEW 3: TEAM REPORTS (ADMIN & SUPER ADMIN)
+             ----------------------------------------------------------------- -->
+        <section id="view-team" aria-labelledby="team-heading" hidden>
+          <div class="page-header">
+            <div>
+              <h1 id="team-heading" class="page-title">Team Reports</h1>
+              <p class="page-subtitle">Review daily updates across your development team.</p>
+            </div>
+          </div>
+
+          <div class="filter-bar">
+            <div class="field">
+              <label for="team-from" class="field-label">From date</label>
+              <input type="date" id="team-from" class="input tabular-nums" />
+            </div>
+            <div class="field">
+              <label for="team-to" class="field-label">To date</label>
+              <input type="date" id="team-to" class="input tabular-nums" />
+            </div>
+            <div class="field">
+              <label for="team-dev-filter" class="field-label">Developer</label>
+              <select id="team-dev-filter" class="select">
+                <option value="all">All developers</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="team-search" class="field-label">Search tasks</label>
+              <input type="search" id="team-search" class="input" placeholder="Title, blocker, note..." />
+            </div>
+            <div class="filter-actions">
+              <button type="button" id="btn-team-today" class="btn btn-soft">Today</button>
+              <button type="button" id="btn-team-week" class="btn btn-soft">Last 7 days</button>
+              <button type="button" id="btn-team-refresh" class="btn btn-secondary">Refresh</button>
+            </div>
+          </div>
+
+          <p id="team-count-summary" class="page-subtitle tabular-nums" style="margin-bottom: 14px;"></p>
+          <div id="team-list" class="reports-stack"></div>
+        </section>
+
+        <!-- -----------------------------------------------------------------
+             VIEW 4: PEOPLE / ALLOWLIST (ADMIN & SUPER ADMIN)
+             ----------------------------------------------------------------- -->
+        <section id="view-people" aria-labelledby="people-heading" hidden>
+          <div class="page-header">
+            <div>
+              <h1 id="people-heading" class="page-title">People &amp; Access</h1>
+              <p class="page-subtitle">Manage who is allowed to sign in and what they can do.</p>
+            </div>
+            <button type="button" id="btn-people-refresh" class="btn btn-secondary">Refresh</button>
+          </div>
+
+          <div class="people-layout">
+            <div class="surface-card">
+              <h2 class="section-title" style="margin-bottom: 14px;">Invite a teammate</h2>
+              <form id="add-person-form" class="people-form" novalidate>
+                <div class="field">
+                  <label for="person-email-input" class="field-label">
+                    Google email <span class="required-mark">*</span>
+                  </label>
+                  <input
+                    type="email"
+                    id="person-email-input"
+                    class="input"
+                    placeholder="dev@company.com"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <label for="person-name-input" class="field-label">Display name (optional)</label>
+                  <input
+                    type="text"
+                    id="person-name-input"
+                    class="input"
+                    placeholder="Alex Rivera"
+                  />
+                  <span class="field-hint">Auto-fills from Google when they sign in if left blank.</span>
+                </div>
+                <div class="field">
+                  <label for="person-role-select" class="field-label">Role</label>
+                  <select id="person-role-select" class="select"></select>
+                </div>
+                <button type="submit" id="btn-add-person" class="btn btn-primary">
+                  Add to allowlist
+                </button>
+              </form>
+            </div>
+
+            <div id="people-list" class="people-list"></div>
+          </div>
+        </section>
+
+        <!-- -----------------------------------------------------------------
+             VIEW 5: EXPORT
+             ----------------------------------------------------------------- -->
+        <section id="view-export" aria-labelledby="export-heading" hidden>
+          <div class="page-header">
+            <div>
+              <h1 id="export-heading" class="page-title">Export Reports</h1>
+              <p class="page-subtitle">Generate clean summaries for Slack, Google Docs, Sheets, or email.</p>
+            </div>
+          </div>
+
+          <div class="export-layout">
+            <div class="surface-card export-options">
+              <div class="field">
+                <span class="field-label">Time scope</span>
+                <div class="segmented-group" role="group" aria-label="Time scope">
+                  <button type="button" class="segmented-btn" data-export-time="single" aria-pressed="true">
+                    Single day
+                  </button>
+                  <button type="button" class="segmented-btn" data-export-time="range" aria-pressed="false">
+                    Date range
+                  </button>
+                </div>
+              </div>
+
+              <div id="export-single-date-wrap" class="field">
+                <label for="export-single-date" class="field-label">Date</label>
+                <input type="date" id="export-single-date" class="input tabular-nums" />
+                <span id="export-single-date-ddmm" class="field-hint tabular-nums"></span>
+              </div>
+
+              <div id="export-range-wrap" class="field" hidden>
+                <div class="field">
+                  <label for="export-from-date" class="field-label">From</label>
+                  <input type="date" id="export-from-date" class="input tabular-nums" />
+                </div>
+                <div class="field" style="margin-top: 8px;">
+                  <label for="export-to-date" class="field-label">To</label>
+                  <input type="date" id="export-to-date" class="input tabular-nums" />
+                </div>
+              </div>
+
+              <div id="export-people-scope-wrap" class="field" hidden>
+                <span class="field-label">People</span>
+                <div class="segmented-group" role="group" aria-label="People scope">
+                  <button type="button" class="segmented-btn" data-export-people="team" aria-pressed="true">
+                    Whole team
+                  </button>
+                  <button type="button" class="segmented-btn" data-export-people="single" aria-pressed="false">
+                    Single developer
+                  </button>
+                </div>
+              </div>
+
+              <div id="export-dev-select-wrap" class="field" hidden>
+                <label for="export-dev-select" class="field-label">Developer</label>
+                <select id="export-dev-select" class="select"></select>
+              </div>
+
+              <div class="field">
+                <span class="field-label">Format</span>
+                <div class="segmented-group segmented-group--3" role="group" aria-label="Export format">
+                  <button type="button" class="segmented-btn" data-export-format="plain" aria-pressed="true">
+                    Plain text
+                  </button>
+                  <button type="button" class="segmented-btn" data-export-format="markdown" aria-pressed="false">
+                    Markdown
+                  </button>
+                  <button type="button" class="segmented-btn" data-export-format="rich" aria-pressed="false">
+                    Rich text
+                  </button>
+                </div>
+              </div>
+
+              <label class="checkbox-row">
+                <input type="checkbox" id="export-include-desc" />
+                <span>Include task descriptions</span>
+              </label>
+
+              <button type="button" id="btn-export-generate" class="btn btn-secondary">
+                Refresh preview
+              </button>
+            </div>
+
+            <div class="surface-card export-preview-card">
+              <div class="export-preview-header">
+                <div>
+                  <h2 class="section-title">Preview</h2>
+                  <p id="export-preview-meta" class="section-subtitle tabular-nums">Loading preview...</p>
+                </div>
+                <div class="filter-actions">
+                  <button type="button" id="btn-export-copy" class="btn btn-primary btn-sm">
+                    Copy to clipboard
+                  </button>
+                  <button type="button" id="btn-export-download" class="btn btn-secondary btn-sm">
+                    Download .txt
+                  </button>
+                </div>
+              </div>
+
+              <div id="export-preview-box" class="export-preview-box"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- =======================================================================
+         5. CONFIRMATION MODAL
+         ======================================================================= -->
+    <div id="confirm-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+      <div class="modal-dialog">
+        <h2 id="confirm-modal-title" class="modal-title">Confirm action</h2>
+        <p id="confirm-modal-message" class="modal-message"></p>
+        <div class="modal-actions">
+          <button type="button" id="confirm-modal-cancel" class="btn btn-secondary">Cancel</button>
+          <button type="button" id="confirm-modal-ok" class="btn btn-danger">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =======================================================================
+         6. TOAST NOTIFICATIONS
+         ======================================================================= -->
+    <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
