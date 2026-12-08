@@ -1,31 +1,35 @@
 /**
  * Firebase Web App Configuration
  * ---------------------------------------------------------------------------
- * Replace the placeholder strings below with the config values from your
- * Firebase Console:
- *   Project Settings -> General -> Your apps -> Web app -> SDK setup and configuration
+ * Provisioned for project: gen-lang-client-0122658901
+ * Database ID: ai-studio-dailyreports-2b7da680-0597-4069-b73f-8a83133e0cd7
  *
  * All values here are public client identifiers (safe to commit in a static site).
  * Access control is enforced by Google Sign-In + firestore.rules on the server.
  */
 
 export const firebaseConfig = {
-  apiKey: "YOUR_FIREBASE_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-  appId: "YOUR_FIREBASE_APP_ID"
+  apiKey: "AIzaSyBL7US3q2zyDTMgiZzHg9CNGktYc3gOdoE",
+  authDomain: "gen-lang-client-0122658901.firebaseapp.com",
+  projectId: "gen-lang-client-0122658901",
+  firestoreDatabaseId: "ai-studio-dailyreports-2b7da680-0597-4069-b73f-8a83133e0cd7",
+  storageBucket: "gen-lang-client-0122658901.firebasestorage.app",
+  messagingSenderId: "737535589036",
+  appId: "1:737535589036:web:07d606810b1217ed3cfd09"
 };
 
 /**
- * Checks whether the placeholder values above have been replaced with real
- * Firebase project credentials.
+ * Checks whether Firebase credentials have been configured.
  * @returns {boolean}
  */
 export function isFirebaseConfigured() {
-  const values = Object.values(firebaseConfig);
-  return values.every(
+  const required = [
+    firebaseConfig.apiKey,
+    firebaseConfig.authDomain,
+    firebaseConfig.projectId,
+    firebaseConfig.appId
+  ];
+  return required.every(
     (val) => typeof val === "string" && val.trim() !== "" && !val.includes("YOUR_")
   );
 }

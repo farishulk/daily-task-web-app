@@ -16,12 +16,14 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   setDoc,
   updateDoc,
   deleteDoc,
   query,
   where,
+  limit,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
@@ -75,9 +77,52 @@ let googleProvider = null;
 if (firebaseReady) {
   const app = initializeApp(firebaseConfig);
   auth = getAuth(app);
-  db = getFirestore(app);
+  db = firebaseConfig.firestoreDatabaseId
+    ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+    : getFirestore(app);
   googleProvider = new GoogleAuthProvider();
   googleProvider.setCustomParameters({ prompt: "select_account" });
+}
+
+const OperationType = Object.freeze({
+  CREATE: "create",
+  UPDATE: "update",
+  DELETE: "delete",
+  LIST: "list",
+  GET: "get",
+  WRITE: "write"
+});
+
+function handleFirestoreError(error, operationType, path) {
+  const errInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth?.currentUser?.uid || null,
+      email: auth?.currentUser?.email || null,
+      emailVerified: auth?.currentUser?.emailVerified ?? null,
+      isAnonymous: auth?.currentUser?.isAnonymous ?? null,
+      tenantId: auth?.currentUser?.tenantId || null,
+      providerInfo: (auth?.currentUser?.providerData || []).map((provider) => ({
+        providerId: provider.providerId,
+        email: provider.email
+      }))
+    },
+    operationType,
+    path
+  };
+  console.error("Firestore Error: ", JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection() {
+  if (!db) return;
+  try {
+    await getDocFromServer(doc(db, "test", "connection"));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("the client is offline")) {
+      console.error("Please check your Firebase configuration.");
+    }
+  }
 }
 
 // ============================================================================
@@ -603,20 +648,30 @@ async function handleSignedInUser(user) {
   const ownerLower = OWNER_EMAIL.trim().toLowerCase();
 
   try {
+    const userPath = `users/${email}`;
     const userRef = doc(db, "users", email);
-    let userSnap = await getDoc(userRef);
+    let userSnap;
+    try {
+      userSnap = await getDoc(userRef);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, userPath);
+    }
 
     // Bootstrap owner super_admin if first login
     if (!userSnap.exists() && email === ownerLower) {
       const bootstrapDoc = {
         email,
-        displayName: user.displayName || email.split("@")[0],
+        displayName: (user.displayName || email.split("@")[0]).slice(0, 120),
         role: "super_admin",
         active: true,
         createdAt: serverTimestamp()
       };
-      await setDoc(userRef, bootstrapDoc);
-      userSnap = await getDoc(userRef);
+      try {
+        await setDoc(userRef, bootstrapDoc);
+        userSnap = await getDoc(userRef);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, userPath);
+      }
     }
 
     if (!userSnap.exists()) {
@@ -688,26 +743,39 @@ async function fetchMyReports(forceRefresh = false) {
   if (!forceRefresh && state.cache.myReports !== null) {
     return state.cache.myReports;
   }
-  const q = query(
-    collection(db, "reports"),
-    where("userId", "==", state.authUser.uid)
-  );
-  const snap = await getDocs(q);
-  const reports = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  reports.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-  state.cache.myReports = reports;
-  return reports;
+  try {
+    const q = query(
+      collection(db, "reports"),
+      where("userId", "==", state.authUser.uid),
+      limit(500)
+    );
+    const snap = await getDocs(q);
+    const reports = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    reports.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+    state.cache.myReports = reports;
+    return reports;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, "reports");
+  }
 }
 
 async function fetchReportsForUser(uid) {
   if (uid === state.authUser.uid) {
     return fetchMyReports(false);
   }
-  const q = query(collection(db, "reports"), where("userId", "==", uid));
-  const snap = await getDocs(q);
-  const reports = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  reports.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-  return reports;
+  try {
+    const q = query(
+      collection(db, "reports"),
+      where("userId", "==", uid),
+      limit(500)
+    );
+    const snap = await getDocs(q);
+    const reports = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    reports.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+    return reports;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, "reports");
+  }
 }
 
 async function fetchTeamReportsRange(fromDate, toDate, forceRefresh = false) {
@@ -716,42 +784,56 @@ async function fetchTeamReportsRange(fromDate, toDate, forceRefresh = false) {
     return state.cache.teamReportsByRange.get(key);
   }
 
-  let q;
-  if (fromDate === toDate) {
-    q = query(collection(db, "reports"), where("date", "==", fromDate));
-  } else {
-    q = query(
-      collection(db, "reports"),
-      where("date", ">=", fromDate),
-      where("date", "<=", toDate)
-    );
-  }
+  try {
+    let q;
+    if (fromDate === toDate) {
+      q = query(
+        collection(db, "reports"),
+        where("date", "==", fromDate),
+        limit(500)
+      );
+    } else {
+      q = query(
+        collection(db, "reports"),
+        where("date", ">=", fromDate),
+        where("date", "<=", toDate),
+        limit(500)
+      );
+    }
 
-  const snap = await getDocs(q);
-  const reports = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  reports.sort((a, b) => {
-    const dateCmp = (b.date || "").localeCompare(a.date || "");
-    if (dateCmp !== 0) return dateCmp;
-    return (a.userName || "").localeCompare(b.userName || "");
-  });
-  state.cache.teamReportsByRange.set(key, reports);
-  return reports;
+    const snap = await getDocs(q);
+    const reports = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    reports.sort((a, b) => {
+      const dateCmp = (b.date || "").localeCompare(a.date || "");
+      if (dateCmp !== 0) return dateCmp;
+      return (a.userName || "").localeCompare(b.userName || "");
+    });
+    state.cache.teamReportsByRange.set(key, reports);
+    return reports;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, "reports");
+  }
 }
 
 async function fetchAllUsers(forceRefresh = false) {
   if (!forceRefresh && state.cache.users !== null) {
     return state.cache.users;
   }
-  const snap = await getDocs(collection(db, "users"));
-  const users = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  users.sort((a, b) => {
-    const roleOrder = { super_admin: 0, admin: 1, user: 2 };
-    const rDiff = (roleOrder[a.role] ?? 9) - (roleOrder[b.role] ?? 9);
-    if (rDiff !== 0) return rDiff;
-    return (a.displayName || a.email || "").localeCompare(b.displayName || b.email || "");
-  });
-  state.cache.users = users;
-  return users;
+  try {
+    const q = query(collection(db, "users"), limit(500));
+    const snap = await getDocs(q);
+    const users = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    users.sort((a, b) => {
+      const roleOrder = { super_admin: 0, admin: 1, user: 2 };
+      const rDiff = (roleOrder[a.role] ?? 9) - (roleOrder[b.role] ?? 9);
+      if (rDiff !== 0) return rDiff;
+      return (a.displayName || a.email || "").localeCompare(b.displayName || b.email || "");
+    });
+    state.cache.users = users;
+    return users;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, "users");
+  }
 }
 
 function invalidateReportCachesForDate(date) {
@@ -808,9 +890,13 @@ async function loadEditorForCurrentDate({ ignoreDraft = false } = {}) {
     savedReport = state.cache.myReports.find((r) => r.date === date) || null;
   } else {
     const reportId = `${target.userId}_${date}`;
-    const snap = await getDoc(doc(db, "reports", reportId));
-    if (snap.exists()) {
-      savedReport = { id: snap.id, ...snap.data() };
+    try {
+      const snap = await getDoc(doc(db, "reports", reportId));
+      if (snap.exists()) {
+        savedReport = { id: snap.id, ...snap.data() };
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `reports/${reportId}`);
     }
   }
 
@@ -1198,29 +1284,44 @@ async function handleSaveReport(e) {
 
   setButtonLoading(els.btnSaveReport, true, "Saving...", "Save report");
 
+  const reportPath = `reports/${reportId}`;
   try {
-    const payload = {
-      userId: target.userId,
-      userEmail: target.userEmail,
-      userName: target.userName,
-      date,
-      doneItems: cleaned.cleanDone,
-      plannedItems: cleaned.cleanPlanned,
-      createdAt: state.existingReportCreatedAt || serverTimestamp(),
-      updatedAt: serverTimestamp()
-    };
+    const reportRef = doc(db, "reports", reportId);
+    const cleanUserName = (target.userName || target.userEmail).slice(0, 120);
 
-    await setDoc(doc(db, "reports", reportId), payload);
+    if (state.hasSavedReportForDate) {
+      try {
+        await updateDoc(reportRef, {
+          userName: cleanUserName,
+          doneItems: cleaned.cleanDone,
+          plannedItems: cleaned.cleanPlanned,
+          updatedAt: serverTimestamp()
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, reportPath);
+      }
+    } else {
+      try {
+        await setDoc(reportRef, {
+          userId: target.userId,
+          userEmail: target.userEmail.toLowerCase(),
+          userName: cleanUserName,
+          date,
+          doneItems: cleaned.cleanDone,
+          plannedItems: cleaned.cleanPlanned,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, reportPath);
+      }
+    }
 
     clearDraftFromStorage(target.userId, date);
     state.draftRestored = false;
     els.draftRestoredBanner.hidden = true;
     state.hasSavedReportForDate = true;
     els.btnDeleteCurrentReport.hidden = false;
-
-    if (!state.existingReportCreatedAt) {
-      state.existingReportCreatedAt = new Date();
-    }
 
     // Update form lists to cleaned values
     state.doneItems = cleaned.cleanDone.length ? cleaned.cleanDone : [];
@@ -1309,8 +1410,13 @@ async function handleDeleteReport(reportId, dateLabel, userIdForDraft, dateForDr
   });
   if (!confirmed) return false;
 
+  const reportPath = `reports/${reportId}`;
   try {
-    await deleteDoc(doc(db, "reports", reportId));
+    try {
+      await deleteDoc(doc(db, "reports", reportId));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, reportPath);
+    }
     clearDraftFromStorage(userIdForDraft, dateForDraft);
     invalidateReportCachesForDate(dateForDraft);
     showToast(`Report for ${dateLabel} deleted.`, "success");
@@ -1816,21 +1922,31 @@ async function handleAddPerson(e) {
 
   setButtonLoading(els.btnAddPerson, true, "Adding...", "Add to allowlist");
 
+  const userPath = `users/${email}`;
   try {
     const userRef = doc(db, "users", email);
-    const existing = await getDoc(userRef);
+    let existing;
+    try {
+      existing = await getDoc(userRef);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, userPath);
+    }
     if (existing.exists()) {
       showToast(`${email} is already in the allowlist.`, "error");
       return;
     }
 
-    await setDoc(userRef, {
-      email,
-      displayName: displayName || "",
-      role,
-      active: true,
-      createdAt: serverTimestamp()
-    });
+    try {
+      await setDoc(userRef, {
+        email,
+        displayName: (displayName || "").slice(0, 120),
+        role,
+        active: true,
+        createdAt: serverTimestamp()
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, userPath);
+    }
 
     els.personEmailInput.value = "";
     els.personNameInput.value = "";
@@ -1846,8 +1962,13 @@ async function handleAddPerson(e) {
 }
 
 async function handleChangeUserRole(person, newRole) {
+  const userPath = `users/${person.email}`;
   try {
-    await updateDoc(doc(db, "users", person.email), { role: newRole });
+    try {
+      await updateDoc(doc(db, "users", person.email), { role: newRole });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, userPath);
+    }
     state.cache.users = null;
     await loadPeopleView(true);
     showToast(`Updated ${person.email} to ${ROLE_LABELS[newRole]}.`, "success");
@@ -1871,8 +1992,13 @@ async function handleToggleUserActive(person) {
   });
   if (!confirmed) return;
 
+  const userPath = `users/${person.email}`;
   try {
-    await updateDoc(doc(db, "users", person.email), { active: nextActive });
+    try {
+      await updateDoc(doc(db, "users", person.email), { active: nextActive });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, userPath);
+    }
     state.cache.users = null;
     await loadPeopleView(true);
     showToast(`${person.email} ${nextActive ? "reactivated" : "deactivated"}.`, "success");
@@ -1891,8 +2017,13 @@ async function handleRemoveUser(person) {
   });
   if (!confirmed) return;
 
+  const userPath = `users/${person.email}`;
   try {
-    await deleteDoc(doc(db, "users", person.email));
+    try {
+      await deleteDoc(doc(db, "users", person.email));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, userPath);
+    }
     state.cache.users = null;
     await loadPeopleView(true);
     showToast(`Removed ${person.email} from the allowlist.`, "success");
@@ -2467,6 +2598,8 @@ function init() {
     showScreen("login");
     return;
   }
+
+  testConnection();
 
   onAuthStateChanged(auth, (user) => {
     if (!user) {
