@@ -45,7 +45,11 @@ export async function loadFirebaseConfig() {
     const res = await fetch("./firebase-applet-config.json", { cache: "no-store" });
     if (res.ok) {
       const runtimeCfg = await res.json();
-      return { ...firebaseConfig, ...runtimeCfg };
+      const merged = { ...firebaseConfig, ...runtimeCfg };
+      if (typeof merged.apiKey === "string") {
+        merged.apiKey = merged.apiKey.trim();
+      }
+      return merged;
     }
   } catch {
     // Fall back to static config when runtime JSON is absent
